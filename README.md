@@ -2,7 +2,31 @@
 
 > "La méthode claire" est une méthode d'apprentissage de la lecture destinée aux professeurs des écoles, notamment en CP. Cet espace contient l'ensemble du code nécessaire au fonctionnement de l'API.
 
-## Get started 💪
+## Développement local avec Docker
+
+Avec Docker Desktop ou Docker Engine et Compose v2, lancez depuis la racine du dépôt :
+
+```bash
+docker compose up --build --wait
+docker compose exec api npm run seed  # facultatif, crée ou réinitialise les 3 comptes de démo
+```
+
+- [API et Swagger](http://localhost:3333/api) — NestJS recharge les changements de `src/` automatiquement.
+- [Mailpit](http://localhost:8025) — consultez les messages de test ici. Ils ne sont pas envoyés aux destinataires réels. Les liens vers Angular ciblent `http://localhost:4201/`.
+- MySQL 8.4 est accessible uniquement dans le réseau Compose. TypeORM crée les tables au premier démarrage et synchronise leur structure à chaque démarrage.
+
+La configuration de `compose.yaml` est réservée au développement. Aucun fichier `.env` ni aucune installation locale de Node.js ou MySQL ne sont nécessaires. La base et la bibliothèque démarrent vides dans deux volumes Docker distincts. Le dossier `uploads/` du dépôt reste indépendant.
+
+```bash
+docker compose logs -f api          # suivre les logs de NestJS
+docker compose down                 # arrêter en conservant MySQL et les fichiers
+docker compose up --wait            # redémarrer
+docker compose up --build --wait    # après modification des dépendances ou de la configuration Nest/TypeScript
+```
+
+Évitez `docker compose down -v` si vous souhaitez conserver les données locales. Cette option supprime aussi les volumes de la base et des fichiers.
+
+## Développement sans Docker
 
 ``` bash
 npm i # Install workspace dependency

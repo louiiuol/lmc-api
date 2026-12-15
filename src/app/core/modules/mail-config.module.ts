@@ -20,7 +20,14 @@ import { environment } from 'src/app/environment';
 			},
 			template: {
 				dir: join(__dirname, '../../../templates'),
-				adapter: new HandlebarsAdapter(),
+				adapter: new HandlebarsAdapter(
+					{},
+					{
+						inlineCssOptions: {
+							loadRemoteStylesheets: environment.PRODUCTION !== 'false',
+						},
+					}
+				),
 				options: {
 					strict: true,
 				},
