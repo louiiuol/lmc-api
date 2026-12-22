@@ -44,6 +44,10 @@ services:
       SMTP_PORT: ${SMTP_PORT:?required}
       SMTP_PASS: ${SMTP_PASS:?required}
       WEB_UI_URL: ${WEB_UI_URL:?required}
+      MAIL_PROVIDER: ${MAIL_PROVIDER:-smtp}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      MAIL_REPLY_TO: ${MAIL_REPLY_TO:-}
     volumes:
       - uploads:/home/node/app/uploads
 
