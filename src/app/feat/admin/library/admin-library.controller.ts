@@ -226,6 +226,7 @@ export class AdminLibraryController {
 		path: 'courses/reorder',
 		description: "Réorganisation des semaines dans l'ordre donné.",
 		body: ReorderItemsDto,
+		restriction: 'admin'
 	})
 	async reorderItems(@Body() reorderItemsDto: ReorderItemsDto) {
 		return await this.libraryService.reorderItems(reorderItemsDto.newOrder);
