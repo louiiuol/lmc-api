@@ -28,7 +28,8 @@ export class AuthService {
 			return 'Cette adresse email est déjà utilisé.';
 		}
 		const user = await this.usersService.save({
-			...dto,
+			email: dto.email,
+			newsletter: dto.newsletter,
 			password: await this.hashData(dto.password),
 		});
 		if (!user) {

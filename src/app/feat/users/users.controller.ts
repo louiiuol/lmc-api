@@ -29,7 +29,12 @@ export class UsersController {
 		restriction: 'user',
 	})
 	async updateUser(@Body() dto: UserUpdateDto, @CurrentUser() user) {
-		return await this.mapReturn(this.usersService.update(user.uuid, dto));
+		return await this.mapReturn(this.usersService.update(user.uuid, {
+			email: dto.email,
+			firstName: dto.firstName,
+			lastName: dto.lastName,
+			newsletter: dto.newsletter,
+		}));
 	}
 
 	private mapReturn = async (promise: Promise<any>) =>
