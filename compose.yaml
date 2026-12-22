@@ -60,6 +60,16 @@ services:
       start_period: 30s
       retries: 10
 
+  phpmyadmin:
+    image: phpmyadmin:5.2-apache
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      PMA_HOST: mysql
+    ports:
+      - "127.0.0.1:8080:80"
+
   mailpit:
     image: axllent/mailpit:v1.29.2
     environment:
