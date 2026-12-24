@@ -1,5 +1,6 @@
 import { classes } from '@automapper/classes';
 import { AutomapperModule } from '@automapper/nestjs';
+import { AccessPurchase } from '@feat/access/purchase.entity';
 import { Course, Phoneme } from '@feat/library/types';
 import { Newsletter } from '@feat/newsletter/types/newsletter.entity';
 import { User } from '@feat/users/types/user.entity';
@@ -16,7 +17,7 @@ import { environment } from 'src/app/environment';
 			username: environment.DATABASE_USER,
 			password: environment.DATABASE_PASSWORD,
 			database: environment.DATABASE_NAME,
-			entities: [User, Phoneme, Course, Newsletter],
+			entities: [User, Phoneme, Course, Newsletter, AccessPurchase],
 			synchronize: environment.DATABASE_SYNC === 'true', // should be turned off in production (overrides data)
 		}),
 		AutomapperModule.forRoot({

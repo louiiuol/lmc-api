@@ -11,7 +11,7 @@ const globalPrefix = 'api';
 const port = environment.PORT || 3333;
 
 async function bootstrap() {
-	const app = await NestFactory.create(AppModule);
+	const app = await NestFactory.create(AppModule, { rawBody: true });
 	app.setGlobalPrefix(globalPrefix);
 
 	app.useGlobalPipes(new ValidationPipe());
