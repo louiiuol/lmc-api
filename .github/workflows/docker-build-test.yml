@@ -6,11 +6,17 @@ on:
       publish:
         type: boolean
         default: false
+    outputs:
+      image_ref:
+        description: Immutable reference of the verified published image
+        value: ${{ jobs.smoke-test.outputs.image_ref }}
 
 jobs:
   smoke-test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      image_ref: ${{ steps.publish.outputs.image_ref }}
     # Test-only values, never production secrets.
     env:
       API_HOST_FULL: http://127.0.0.1:3333
@@ -33,6 +39,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Verify the staging deployment script
+        run: |
+          bash -n ops/deploy-staging.sh
+          bash -n ops/check-release-head.sh
+          python3 -m unittest discover -s test/ops -v
 
       - name: Prepare disposable CI environment
         run: |
@@ -105,6 +117,7 @@ jobs:
           printf 'Image tested: %s\n' "$image_id"
 
       - name: Publish the tested image to GHCR
+        id: publish
         if: inputs.publish && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/update-project')
         shell: bash
         env:
@@ -121,6 +134,7 @@ jobs:
           docker push "$ref" | tee "$RUNNER_TEMP/ghcr-push.log"
           digest=$(awk '/digest: sha256:/ {for (i=1; i<=NF; i++) if ($i=="digest:") print $(i+1)}' "$RUNNER_TEMP/ghcr-push.log" | tail -n 1)
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'image_ref=%s@%s\n' "$repository" "$digest" >> "$GITHUB_OUTPUT"
           {
             echo "## Published Docker image"
             printf '\nTag: `%s`\n\n' "$ref"
