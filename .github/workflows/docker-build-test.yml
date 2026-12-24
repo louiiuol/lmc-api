@@ -43,6 +43,7 @@ jobs:
       - name: Verify the staging deployment script
         run: |
           bash -n ops/deploy-staging.sh
+          bash -n ops/check-release-head.sh
           python3 -m unittest discover -s test/ops -v
 
       - name: Prepare disposable CI environment

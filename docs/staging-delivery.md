@@ -9,6 +9,9 @@ Aucun déploiement production dans cette PR.
 
 1. Vérifier la pile existante lmc-api-staging et son compose.image.yaml.
    Stage DB lmc_staging, volumes séparés, smtp Mailpit et port 3334 loopback.
+   Réserver compose.image.yaml exclusivement à build: !reset null et image: digest.
+   Garder toutes les autres options dans compose.staging.yaml ou staging.env :
+   les deux configurations résolues doivent être identiques hors image.
    Exécuter le script manuellement sur un digest déjà publié avant de brancher CI.
    Le script ne migre pas le schéma de prod, ne supprime aucun volume.
 2. Installer le script revu à un emplacement root-owned (par exemple
@@ -36,8 +39,15 @@ Aucun déploiement production dans cette PR.
    Aucun secret de base, Brevo, JWT ou production dans GitHub.
 5. Contrôler le job et son digest, vérifier les parcours de preview front.
    En cas de retour arrière le script réinstalle l'image précédente avec
-   les volumes existants ; le rollback du schéma/données n'est pas assuré.
-   Toute migration destructive est un autre chantier.
+   les volumes existants et l'ancien override. Une interruption brutale laisse
+   un journal .deploy-recovery : la prochaine invocation restaure la version
+   précédente avant toute nouvelle livraison. Si la récupération échoue,
+   conserver le journal et diagnostiquer (ne pas le supprimer). Le rollback
+   du schéma/données n'est pas assuré.
+   Toute migration destructive est un autre chantier. Un rerun d’un ancien
+   push ne doit pas redéployer staging : le job re-vérifie le SHA actuel du
+   trunk immédiatement avant la connexion SSH. Pour tester une ancienne image,
+   utiliser explicitement le script VPS, pas un rerun CI.
 
 ## Étape suivante
 

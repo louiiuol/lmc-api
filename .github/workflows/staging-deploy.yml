@@ -24,6 +24,11 @@ jobs:
       cancel-in-progress: false
     environment: staging
     steps:
+      - name: Checkout trusted push
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
       - name: Validate release reference and staging configuration
         shell: bash
         env:
@@ -46,7 +51,29 @@ jobs:
           tags: tag:lmc-ci
           ping: ${{ vars.LMC_STAGING_HOST }}
 
+      - name: Verify the push still matches trunk
+        id: freshness
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" == main || "$GITHUB_REF_NAME" == update-project ]]
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)
+          if bash ops/check-release-head.sh "$GITHUB_SHA" "$current"; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            code=$?
+            if [[ "$code" == 3 ]]; then
+              echo "current=false" >> "$GITHUB_OUTPUT"
+              echo "Staging deployment skipped: trunk advanced" >> "$GITHUB_STEP_SUMMARY"
+            else
+              exit "$code"
+            fi
+          fi
+
       - name: Deploy exact tested image
+        if: steps.freshness.outputs.current == 'true'
         shell: bash
         env:
           IMAGE_REF: ${{ inputs.image_ref }}
