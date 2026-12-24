@@ -82,8 +82,17 @@ jobs:
           echo "API failed to respond successfully"
           exit 1
 
+      - name: Setup Node for TypeScript integration tests
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install test dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
       - name: Run real API integration tests
-        run: node --test test/ci-api.test.cjs
+        run: npm run test:integration
 
       - name: Verify the tested image identity
         shell: bash
