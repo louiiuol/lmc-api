@@ -61,7 +61,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
 	}
 
 	private getStatusCode = (exception: CaughtExceptions) =>
-		HttpCodes[exception.name] ?? (exception as any)?.code ?? 500;
+		HttpCodes[exception.name] ?? (exception instanceof HttpException ? exception.getStatus() : 500);
 
 	private getErrorDetails = (exception: CaughtExceptions) => {
 		if (exception instanceof BadRequestException) {
