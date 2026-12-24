@@ -58,8 +58,9 @@ test('real API and MySQL: free, paid, expired, manual admin, signed webhooks and
     async function user(label, role='USER', subscribed=false) {
       const uuid = randomUUID(), email = label+'@example.test';
       await db.execute('INSERT INTO users (uuid,email,password,isActive,role,subscribed) VALUES (?,?,?,1,?,?)',[uuid,email,hash,role,subscribed]);
-      const { accessToken } = await data('/auth/login', { method:'POST', body:{ email, password:pwd } });
+      const { accessToken } = await data('/auth/login', { method:'POST', body:{ email, password:pwd, uuid: '00000000-0000-4000-8000-000000000000' } });
       assert.ok(accessToken);
+      assert.equal(JSON.parse(Buffer.from(accessToken.split('.')[1], 'base64url').toString()).sub, uuid);
       return {uuid, token:accessToken};
     }
     const admin = await user('admin','ADMIN');
