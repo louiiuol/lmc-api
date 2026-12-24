@@ -1,6 +1,6 @@
 // Get local `.env` file to configure app
 import * as dotenv from 'dotenv';
-import {z} from 'zod';
+import { z } from 'zod';
 dotenv.config();
 
 export const environmentSchema = z.object({
@@ -23,6 +23,10 @@ export const environmentSchema = z.object({
 	SMTP_EMAIL: z.string(),
 	SMTP_PASS: z.string(),
 	WEB_UI_URL: z.string(),
+	MAIL_PROVIDER: z.enum(['smtp', 'brevo']).optional(),
+	BREVO_API_KEY: z.string().optional(),
+	MAIL_FROM: z.string().optional(),
+	MAIL_REPLY_TO: z.string().optional(),
 });
 
 export type Environment = z.infer<typeof environmentSchema>;

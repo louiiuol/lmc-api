@@ -1,0 +1,157 @@
+name: Build and verify Docker image
+
+on:
+  workflow_call:
+    inputs:
+      publish:
+        type: boolean
+        default: false
+    outputs:
+      image_ref:
+        description: Immutable reference of the verified published image
+        value: ${{ jobs.smoke-test.outputs.image_ref }}
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      image_ref: ${{ steps.publish.outputs.image_ref }}
+    # Test-only values, never production secrets.
+    env:
+      API_HOST_FULL: http://127.0.0.1:3333
+      DATABASE_NAME: lmc_ci
+      DATABASE_USER: lmc_ci
+      DATABASE_PASSWORD: ci-database-password
+      MYSQL_ROOT_PASSWORD: ci-root-password
+      JWT_SECRET_KEY: ci-only-access-secret-not-for-production
+      JWT_REFRESH_SECRET: ci-only-refresh-secret-not-for-production
+      SALT: '8'
+      SMTP_EMAIL: ci@example.test
+      SMTP_HOST: mailpit
+      SMTP_PORT: '1025'
+      SMTP_PASS: ci-only
+      WEB_UI_URL: http://localhost:4201/
+      MAIL_PROVIDER: smtp
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify the staging deployment script
+        run: |
+          bash -n ops/deploy-staging.sh
+          bash -n ops/check-release-head.sh
+          python3 -m unittest discover -s test/ops -v
+
+      - name: Prepare disposable CI environment
+        run: |
+          cat > "$RUNNER_TEMP/lmc-ci.yaml" <<'EOF'
+          services:
+            mysql:
+              restart: "no"
+            api:
+              image: lmc-ci:tested
+              build:
+                labels:
+                  org.opencontainers.image.source: "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+                  org.opencontainers.image.revision: "${GITHUB_SHA}"
+              restart: "no"
+              environment:
+                PRODUCTION: "false"
+                DATABASE_SYNC: "true"
+              depends_on:
+                mailpit:
+                  condition: service_started
+            mailpit:
+              image: axllent/mailpit:v1.29.2
+              ports:
+                - "127.0.0.1:8025:8025"
+              environment:
+                MP_SMTP_AUTH_ACCEPT_ANY: "true"
+                MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+          EOF
+
+          docker compose -p lmc-ci -f compose.prod.yaml -f "$RUNNER_TEMP/lmc-ci.yaml" config --quiet
+
+      - name: Build production image
+        run: docker compose -p lmc-ci -f compose.prod.yaml -f "$RUNNER_TEMP/lmc-ci.yaml" build api
+
+      - name: Start API and temporary MySQL
+        run: docker compose -p lmc-ci -f compose.prod.yaml -f "$RUNNER_TEMP/lmc-ci.yaml" up -d --no-build --wait --wait-timeout 180
+
+      - name: Smoke test database-backed course endpoint
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent --show-error --max-time 5 http://127.0.0.1:3333/api/courses -o "$RUNNER_TEMP/courses.json"; then
+              python3 -c 'import json,sys; body=json.load(open(sys.argv[1])); assert body["code"] == 200 and body["data"] == [], body' "$RUNNER_TEMP/courses.json"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "API failed to respond successfully"
+          exit 1
+
+      - name: Setup Node for TypeScript integration tests
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install test dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Run real API integration tests
+        run: npm run test:integration
+
+      - name: Verify the tested image identity
+        shell: bash
+        run: |
+          container_id=$(docker compose -p lmc-ci -f compose.prod.yaml -f "$RUNNER_TEMP/lmc-ci.yaml" ps -q api)
+          test -n "$container_id"
+          tested_id=$(docker inspect --format '{{.Image}}' "$container_id")
+          image_id=$(docker image inspect --format '{{.Id}}' lmc-ci:tested)
+          test "$tested_id" = "$image_id"
+          printf 'Image tested: %s\n' "$image_id"
+
+      - name: Publish the tested image to GHCR
+        id: publish
+        if: inputs.publish && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/update-project')
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repository="ghcr.io/${GITHUB_REPOSITORY,,}"
+          ref="$repository:sha-$GITHUB_SHA"
+
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+
+          docker tag lmc-ci:tested "$ref"
+          docker push "$ref" | tee "$RUNNER_TEMP/ghcr-push.log"
+          digest=$(awk '/digest: sha256:/ {for (i=1; i<=NF; i++) if ($i=="digest:") print $(i+1)}' "$RUNNER_TEMP/ghcr-push.log" | tail -n 1)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'image_ref=%s@%s\n' "$repository" "$digest" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Published Docker image"
+            printf '\nTag: `%s`\n\n' "$ref"
+            printf 'Immutable deployment reference: `%s@%s`\n' "$repository" "$digest"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/lmc-ci.yaml" ]; then
+            docker compose -p lmc-ci -f compose.prod.yaml -f "$RUNNER_TEMP/lmc-ci.yaml" ps -a
+            docker compose -p lmc-ci -f compose.prod.yaml -f "$RUNNER_TEMP/lmc-ci.yaml" logs --tail=100
+          fi
+
+      - name: Remove disposable CI containers and volumes
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/lmc-ci.yaml" ]; then
+            docker compose -p lmc-ci -f compose.prod.yaml -f "$RUNNER_TEMP/lmc-ci.yaml" down -v --remove-orphans
+          fi

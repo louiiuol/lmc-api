@@ -1,12 +1,12 @@
-import {Body} from '@nestjs/common';
-import {InjectMapper} from '@automapper/nestjs';
-import {Mapper} from '@automapper/core';
-import {CurrentUser} from '@shared/decorators/current-user.decorator';
-import {Get, PartialUpdate, Controller} from '@shared/decorators/rest';
-import {User, UserViewDto, UserUpdateDto} from './types';
-import {UsersService} from './users.service';
+import { Mapper } from '@automapper/core';
+import { InjectMapper } from '@automapper/nestjs';
+import { Body } from '@nestjs/common';
+import { CurrentUser } from '@shared/decorators/current-user.decorator';
+import { Controller, Get, PartialUpdate } from '@shared/decorators/rest';
+import { User, UserUpdateDto, UserViewDto } from './types';
+import { UsersService } from './users.service';
 
-@Controller({name: 'Utilisateur connecté', path: 'me'})
+@Controller({ name: 'Utilisateur connecté', path: 'me' })
 export class UsersController {
 	constructor(
 		@InjectMapper() private readonly classMapper: Mapper,
@@ -29,7 +29,12 @@ export class UsersController {
 		restriction: 'user',
 	})
 	async updateUser(@Body() dto: UserUpdateDto, @CurrentUser() user) {
-		return await this.mapReturn(this.usersService.update(user.uuid, dto));
+		return await this.mapReturn(this.usersService.update(user.uuid, {
+			email: dto.email,
+			firstName: dto.firstName,
+			lastName: dto.lastName,
+			newsletter: dto.newsletter,
+		}));
 	}
 
 	private mapReturn = async (promise: Promise<any>) =>

@@ -1,0 +1,83 @@
+# Développement local uniquement. Les identifiants sont propres à cette pile.
+name: lmc-api-local
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    init: true
+    depends_on:
+      mysql:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    ports:
+      - "127.0.0.1:3333:3333"
+    volumes:
+      - ./src:/home/node/app/src:ro
+      - uploads:/home/node/app/uploads
+    environment:
+      PRODUCTION: "false"
+      API_HOST: 0.0.0.0
+      API_HOST_FULL: http://localhost:3333
+      PORT: "3333"
+      API_PREFIX: api
+      JWT_SECRET_KEY: local-only-access-secret
+      JWT_REFRESH_SECRET: local-only-refresh-secret
+      SALT: "10"
+      DATABASE_HOST: mysql
+      DATABASE_PORT: "3306"
+      DATABASE_USER: lmc
+      DATABASE_PASSWORD: lmc-local
+      DATABASE_NAME: lmc
+      DATABASE_SYNC: "true"
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_EMAIL: api@lmc.test
+      SMTP_PASS: local
+      WEB_UI_URL: http://localhost:4201/
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3333/api-json').then(r => process.exit(r.ok ? 0 : 1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: lmc
+      MYSQL_USER: lmc
+      MYSQL_PASSWORD: lmc-local
+      MYSQL_ROOT_PASSWORD: root-local
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h 127.0.0.1 -u $$MYSQL_USER $$MYSQL_DATABASE -e 'SELECT 1'"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 10
+
+  phpmyadmin:
+    image: phpmyadmin:5.2-apache
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      PMA_HOST: mysql
+    ports:
+      - "127.0.0.1:8080:80"
+
+  mailpit:
+    image: axllent/mailpit:v1.29.2
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: "true"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+    ports:
+      - "127.0.0.1:8025:8025"
+
+volumes:
+  mysql-data:
+  uploads:
