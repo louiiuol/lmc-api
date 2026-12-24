@@ -14,84 +14,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  smoke-test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    # Test-only values, never production secrets.
-    env:
-      API_HOST_FULL: http://127.0.0.1:3333
-      DATABASE_NAME: lmc_ci
-      DATABASE_USER: lmc_ci
-      DATABASE_PASSWORD: ci-database-password
-      MYSQL_ROOT_PASSWORD: ci-root-password
-      JWT_SECRET_KEY: ci-only-access-secret-not-for-production
-      JWT_REFRESH_SECRET: ci-only-refresh-secret-not-for-production
-      SALT: '8'
-      SMTP_EMAIL: ci@example.test
-      SMTP_HOST: mailpit
-      SMTP_PORT: '1025'
-      SMTP_PASS: ci-only
-      WEB_UI_URL: http://localhost:4201/
-      MAIL_PROVIDER: smtp
+  validate:
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/docker-build-test.yml
+    permissions:
+      contents: read
 
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Prepare disposable CI environment
-        run: |
-          cat > "$RUNNER_TEMP/lmc-ci.yaml" <<'EOF'
-          services:
-            mysql:
-              restart: "no"
-            api:
-              restart: "no"
-              environment:
-                PRODUCTION: "false"
-                DATABASE_SYNC: "true"
-              depends_on:
-                mailpit:
-                  condition: service_started
-            mailpit:
-              image: axllent/mailpit:v1.29.2
-              environment:
-                MP_SMTP_AUTH_ACCEPT_ANY: "true"
-                MP_SMTP_AUTH_ALLOW_INSECURE: "true"
-          EOF
-
-          docker compose -p lmc-ci -f compose.prod.yaml -f "$RUNNER_TEMP/lmc-ci.yaml" config --quiet
-
-      - name: Build production image
-        run: docker compose -p lmc-ci -f compose.prod.yaml -f "$RUNNER_TEMP/lmc-ci.yaml" build api
-
-      - name: Start API and temporary MySQL
-        run: docker compose -p lmc-ci -f compose.prod.yaml -f "$RUNNER_TEMP/lmc-ci.yaml" up -d --no-build --wait --wait-timeout 180
-
-      - name: Smoke test database-backed course endpoint
-        run: |
-          for attempt in $(seq 1 60); do
-            if curl --fail --silent --show-error --max-time 5 http://127.0.0.1:3333/api/courses -o "$RUNNER_TEMP/courses.json"; then
-              python3 -c 'import json,sys; body=json.load(open(sys.argv[1])); assert body["code"] == 200 and body["data"] == [], body' "$RUNNER_TEMP/courses.json"
-              exit 0
-            fi
-            sleep 2
-          done
-          echo "API failed to respond successfully"
-          exit 1
-
-      - name: Diagnostics on failure
-        if: failure()
-        run: |
-          if [ -f "$RUNNER_TEMP/lmc-ci.yaml" ]; then
-            docker compose -p lmc-ci -f compose.prod.yaml -f "$RUNNER_TEMP/lmc-ci.yaml" ps -a
-            docker compose -p lmc-ci -f compose.prod.yaml -f "$RUNNER_TEMP/lmc-ci.yaml" logs --tail=100
-          fi
-
-      - name: Remove disposable CI containers and volumes
-        if: always()
-        run: |
-          if [ -f "$RUNNER_TEMP/lmc-ci.yaml" ]; then
-            docker compose -p lmc-ci -f compose.prod.yaml -f "$RUNNER_TEMP/lmc-ci.yaml" down -v --remove-orphans
-          fi
+  publish:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/docker-build-test.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      publish: true
