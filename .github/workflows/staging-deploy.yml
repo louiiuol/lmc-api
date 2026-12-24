@@ -1,0 +1,69 @@
+name: Deploy verified image to staging
+on:
+  workflow_call:
+    inputs:
+      image_ref:
+        type: string
+        required: true
+    secrets:
+      ssh_key:
+        required: true
+      known_hosts:
+        required: true
+
+jobs:
+  deploy:
+    if: github.event_name == 'push' && vars.LMC_STAGING_ENABLED == 'true' && github.ref_name == vars.LMC_TRUNK_BRANCH
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: lmc-staging-deployment
+      cancel-in-progress: false
+    environment: staging
+    steps:
+      - name: Validate release reference and staging configuration
+        shell: bash
+        env:
+          IMAGE_REF: ${{ inputs.image_ref }}
+          STAGING_HOST: ${{ vars.LMC_STAGING_HOST }}
+          TS_CLIENT: ${{ vars.LMC_TS_CLIENT_ID }}
+          TS_AUDIENCE: ${{ vars.LMC_TS_AUDIENCE }}
+        run: |
+          set -euo pipefail
+          [[ "$IMAGE_REF" =~ ^ghcr\.io/louiiuol/lmc-api@sha256:[0-9a-f]{64}$ ]]
+          python3 -c 'import ipaddress,os; ip=ipaddress.ip_address(os.environ["STAGING_HOST"]); assert ip in ipaddress.ip_network("100.64.0.0/10"), "Use private Tailscale IPv4"'
+          test -n "$TS_CLIENT"
+          test -n "$TS_AUDIENCE"
+
+      - name: Connect private staging network
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4
+        with:
+          oauth-client-id: ${{ vars.LMC_TS_CLIENT_ID }}
+          audience: ${{ vars.LMC_TS_AUDIENCE }}
+          tags: tag:lmc-ci
+          ping: ${{ vars.LMC_STAGING_HOST }}
+
+      - name: Deploy exact tested image
+        shell: bash
+        env:
+          IMAGE_REF: ${{ inputs.image_ref }}
+          STAGING_HOST: ${{ vars.LMC_STAGING_HOST }}
+          SSH_KEY: ${{ secrets.ssh_key }}
+          KNOWN_HOSTS: ${{ secrets.known_hosts }}
+        run: |
+          set -euo pipefail
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          test -n "$SSH_KEY"
+          test -n "$KNOWN_HOSTS"
+          printf '%s\n' "$SSH_KEY" > "$dir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
+          ssh -T -i "$dir/key" -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$dir/known_hosts" \
+            -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+            "debian@$STAGING_HOST" "deploy $IMAGE_REF"
+          printf 'Staging validated: %s\n' "$IMAGE_REF" >> "$GITHUB_STEP_SUMMARY"

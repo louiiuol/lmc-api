@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   validate:
@@ -27,3 +27,16 @@ jobs:
       packages: write
     with:
       publish: true
+
+  deploy-staging:
+    needs: publish
+    if: github.event_name == 'push' && vars.LMC_STAGING_ENABLED == 'true' && github.ref_name == vars.LMC_TRUNK_BRANCH
+    uses: ./.github/workflows/staging-deploy.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      image_ref: ${{ needs.publish.outputs.image_ref }}
+    secrets:
+      ssh_key: ${{ secrets.LMC_STAGING_SSH_KEY }}
+      known_hosts: ${{ secrets.LMC_STAGING_KNOWN_HOSTS }}
