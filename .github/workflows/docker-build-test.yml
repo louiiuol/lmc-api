@@ -40,9 +40,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Verify the staging deployment script
+      - name: Verify the deployment scripts
         run: |
           bash -n ops/deploy-staging.sh
+          bash -n ops/deploy-production.sh
           bash -n ops/check-release-head.sh
           python3 -m unittest discover -s test/ops -v
 

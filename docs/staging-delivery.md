@@ -54,5 +54,7 @@ Aucun déploiement production dans cette PR.
 Bouton Release to production avec environnement production protégé, identité
 distincte, preuve de promotion du digest validé en staging, sauvegarde vérifiée
 et rollback. Ne pas l'activer tant que le déploiement staging, la restauration
-et le contrôle d'accès n'ont pas été validés. Preview Vercel pointe vers HTTPS
+et le contrôle d'accès n'ont pas été validés. Preview Netlify pointe vers HTTPS
 staging privé ; production conserve son URL actuelle.
+
+Voir [la proposition de release production](production-release.md) (désactivée par défaut).
