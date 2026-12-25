@@ -60,7 +60,10 @@ flock -n 9
 [[ "${MOCK_BACKUP:-ok}" != fail ]]
 printf 'called\n' >> "$HOME/backup-calls"
 if [[ "${MOCK_BACKUP:-ok}" == empty ]]; then exit 0; fi
-printf 'encrypted-fixture\n' > "$HOME/lmc-backups/lmc-20261225-123456.tar.gz.age"
+# Simulate a real backup taking time, with a unique freshly created archive.
+/bin/sleep 0.05
+count=$(wc -l < "$HOME/backup-calls")
+printf 'encrypted-fixture\n' > "$HOME/lmc-backups/lmc-20261225-12345${count}.tar.gz.age"
 '''
 
 class ProductionDeploy(unittest.TestCase):
@@ -102,6 +105,12 @@ class ProductionDeploy(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertIn(NEW,self.override.read_text())
 
+    def test_installed_symlink_resolves_shared_library(self):
+        link=self.home/'lmc-deploy-production'; link.symlink_to(SCRIPT)
+        result=subprocess.run(['bash',str(link)],env={**self.env,'SSH_ORIGINAL_COMMAND':f'release {NEW} {REV}'},text=True,capture_output=True,timeout=45)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(self.state.read_text(),NEW)
+
     def test_disabled_without_restore_marker(self):
         self.marker.unlink(); self.assertNotEqual(self.run_release().returncode,0); self.assert_unchanged()
 
@@ -127,6 +136,12 @@ class ProductionDeploy(unittest.TestCase):
         for result in ('fail','empty'):
             with self.subTest(result=result):
                 self.assertNotEqual(self.run_release(MOCK_BACKUP=result).returncode,0); self.assert_unchanged()
+
+    def test_stale_backup_does_not_count_as_fresh(self):
+        stale=self.home/'lmc-backups/lmc-20261224-030000.tar.gz.age'
+        stale.write_text('old encrypted fixture'); os.utime(stale,(1,1))
+        self.assertNotEqual(self.run_release(MOCK_BACKUP='empty').returncode,0)
+        self.assert_unchanged()
 
     def test_unhealthy_candidate_restores_previous_image(self):
         result=self.run_release(MOCK_HEALTH='fail'); self.assertNotEqual(result.returncode,0)

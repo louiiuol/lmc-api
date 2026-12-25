@@ -38,8 +38,9 @@ not the staging bundle. No production publication occurs on push or merge.
   The existing backup script uses `~/lmc-backups/.backup.lock`; the new release
   script coordinates with that lock and the staging lock. Run daytime away from
   03:00 UTC. Do not manually recreate containers during release.
-- Install reviewed `ops/deploy-production.sh` root-owned mode 0755 outside the
-  checkout, e.g. `/usr/local/bin/lmc-deploy-production`. Test the negative forced
+- Install the reviewed production entry point **with its shared library** in a
+  trusted versioned directory, as described below; keep the forced command
+  `/usr/local/bin/lmc-deploy-production`. Test the negative forced
   command before enabling any release. Separate Tailscale federated identity
   restricted to `repo:louiiuol/lmc-api:environment:production` and tag:lmc-release,
   restricted to VPS port 22, and a distinct SSH key with forced command
@@ -81,3 +82,32 @@ not proof that the frontend has been published.
 CI exercises the script against fake Docker and curl, not a real production VPS.
 Run a disposable rehearsal of the entire release, including forced SSH command,
 backup failure, rollback and health checks, before enabling production.
+
+## Bundle de déploiement
+
+Les scripts `ops/deploy-staging.sh` et `ops/deploy-production.sh` décrivent
+chacun les étapes spécifiques à leur environnement. `ops/lib/deployment.sh`
+contient la transaction commune (validation, healthcheck, journal, rollback) ;
+`ops/lib/validate-compose.py` vérifie les contraintes Compose et calcule une
+empreinte hors image, sans afficher ni enregistrer les secrets.
+
+Après revue et répétition isolée, installer une version complète du bundle,
+plutôt que copier un seul script. Depuis le checkout local **revu** sur le VPS :
+
+```bash
+revision=$(git rev-parse HEAD)
+bundle="/usr/local/lib/lmc-deploy/$revision"
+sudo install -d -o root -g root -m 0755 "$bundle/lib"
+sudo install -o root -g root -m 0755 ops/deploy-staging.sh ops/deploy-production.sh "$bundle/"
+sudo install -o root -g root -m 0644 ops/lib/deployment.sh ops/lib/validate-compose.py "$bundle/lib/"
+```
+
+Les liens `/usr/local/bin/lmc-deploy-staging` et
+`/usr/local/bin/lmc-deploy-production` doivent pointer vers les scripts de
+ce bundle. Les scripts résolvent le chemin réel du lien symbolique pour trouver
+leurs helpers dans le même répertoire. Ne pas pointer vers un checkout modifiable
+par `debian` ou GitHub Actions. Conserver la version autonome staging actuelle
+jusqu’à son test isolé et à une bascule explicite (pas de changement de clé ni de
+commande forcée). L’installation production est distincte, désactivée tant que
+ses garde-fous ne sont pas tous validés. Garder la version précédente du bundle
+pour un retour arrière du script lui-même.

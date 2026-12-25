@@ -14,8 +14,11 @@ Aucun déploiement production dans cette PR.
    les deux configurations résolues doivent être identiques hors image.
    Exécuter le script manuellement sur un digest déjà publié avant de brancher CI.
    Le script ne migre pas le schéma de prod, ne supprime aucun volume.
-2. Installer le script revu à un emplacement root-owned (par exemple
-   /usr/local/bin/lmc-deploy-staging ; mode 0755, exécuté en tant que debian).
+2. Installer le bundle revu (`ops/deploy-staging.sh` et `ops/lib/`) dans un
+   répertoire versionné root-owned : voir [installation du bundle](production-release.md#bundle-de-déploiement).
+   Conserver `/usr/local/bin/lmc-deploy-staging` comme point d’entrée fixe
+   (lien symbolique root-owned, exécuté en tant que debian). Le script autonome
+   déjà installé reste compatible ; aucune réinstallation automatique.
    Ne pas modifier le script depuis le runner. Créer une nouvelle clé SSH
    dédiée et restrictive, distincte de toutes les clés personnelles. Ajouter
    la clé publique à authorized_keys de debian avec options
