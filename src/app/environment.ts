@@ -27,6 +27,12 @@ export const environmentSchema = z.object({
 	BREVO_API_KEY: z.string().optional(),
 	MAIL_FROM: z.string().optional(),
 	MAIL_REPLY_TO: z.string().optional(),
+	FREEMIUM_MODE: z.enum(['off', 'test']).optional(),
+	FREEMIUM_FREE_LESSONS: z.string().optional(),
+	FREEMIUM_PRICE_CENTS: z.string().optional(),
+	FREEMIUM_ACCESS_MONTHS: z.string().optional(),
+	STRIPE_SECRET_KEY: z.string().optional(),
+	STRIPE_WEBHOOK_SECRET: z.string().optional(),
 });
 
 export type Environment = z.infer<typeof environmentSchema>;

@@ -1,0 +1,83 @@
+name: Freemium sandbox tests
+on:
+  pull_request:
+    branches: [update-project, main]
+    paths:
+      - 'src/**'
+      - 'package*.json'
+      - 'compose*.yaml'
+      - 'Dockerfile'
+      - 'test/freemium.*.cjs'
+      - '.github/workflows/freemium-test.yml'
+permissions:
+  contents: read
+jobs:
+  sandbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      API_HOST_FULL: http://127.0.0.1:3333
+      DATABASE_NAME: lmc_freemium_ci
+      DATABASE_USER: lmc_freemium_ci
+      DATABASE_PASSWORD: ci-database-password
+      MYSQL_ROOT_PASSWORD: ci-root-password
+      JWT_SECRET_KEY: ci-only-access-secret
+      JWT_REFRESH_SECRET: ci-only-refresh-secret
+      SALT: '8'
+      SMTP_EMAIL: ci@example.test
+      SMTP_HOST: mailpit
+      SMTP_PORT: '1025'
+      SMTP_PASS: ci-only
+      WEB_UI_URL: http://localhost:4201/
+      MAIL_PROVIDER: smtp
+      FREEMIUM_MODE: test
+      FREEMIUM_FREE_LESSONS: '3'
+      FREEMIUM_PRICE_CENTS: '5000'
+      FREEMIUM_ACCESS_MONTHS: '12'
+      STRIPE_SECRET_KEY: sk_test_ci_not_a_real_key
+      STRIPE_WEBHOOK_SECRET: whsec_ci_not_a_real_secret
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Prepare disposable stack
+        run: |
+          cat > "$RUNNER_TEMP/lmc-freemium.yaml" <<'YAML'
+          services:
+            mysql:
+              restart: "no"
+            api:
+              restart: "no"
+              environment:
+                PRODUCTION: "false"
+                DATABASE_SYNC: "true"
+              depends_on:
+                mailpit:
+                  condition: service_started
+            mailpit:
+              image: axllent/mailpit:v1.29.2
+              environment:
+                MP_SMTP_AUTH_ACCEPT_ANY: "true"
+                MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+          YAML
+          docker compose -p lmc-freemium-ci -f compose.prod.yaml -f "$RUNNER_TEMP/lmc-freemium.yaml" config --quiet
+      - name: Build and start disposable API
+        run: |
+          docker compose -p lmc-freemium-ci -f compose.prod.yaml -f "$RUNNER_TEMP/lmc-freemium.yaml" build api
+          docker compose -p lmc-freemium-ci -f compose.prod.yaml -f "$RUNNER_TEMP/lmc-freemium.yaml" up -d --no-build --wait --wait-timeout 180
+      - name: Test checkout parameters and production safeguards
+        run: |
+          docker compose -p lmc-freemium-ci -f compose.prod.yaml -f "$RUNNER_TEMP/lmc-freemium.yaml" exec -T api mkdir -p test
+          docker compose -p lmc-freemium-ci -f compose.prod.yaml -f "$RUNNER_TEMP/lmc-freemium.yaml" cp test/freemium.unit.cjs api:/home/node/app/test/freemium.unit.cjs
+          docker compose -p lmc-freemium-ci -f compose.prod.yaml -f "$RUNNER_TEMP/lmc-freemium.yaml" exec -T api node --test test/freemium.unit.cjs
+      - name: Test real authenticated access and signed webhook
+        run: |
+          docker compose -p lmc-freemium-ci -f compose.prod.yaml -f "$RUNNER_TEMP/lmc-freemium.yaml" exec -T api node < test/freemium.integration.cjs
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          docker compose -p lmc-freemium-ci -f compose.prod.yaml -f "$RUNNER_TEMP/lmc-freemium.yaml" ps -a
+          docker compose -p lmc-freemium-ci -f compose.prod.yaml -f "$RUNNER_TEMP/lmc-freemium.yaml" logs --tail=80
+      - name: Remove disposable CI containers and volumes
+        if: always()
+        run: docker compose -p lmc-freemium-ci -f compose.prod.yaml -f "$RUNNER_TEMP/lmc-freemium.yaml" down -v --remove-orphans

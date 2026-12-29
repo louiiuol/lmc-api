@@ -26,11 +26,12 @@ export class LibraryController {
 		restriction: 'user',
 	})
 	@Header('Content-type', 'application/pdf')
+	@Header('Cache-Control', 'private, no-store')
 	async getFile(
 		@Param() p: { index: number; fileName: string },
 		@CurrentUser() user
 	): Promise<StreamableFile> {
-		return await this.libraryService.getStreamableFile(user?.email, p);
+		return await this.libraryService.getStreamableFile(user.uuid, p);
 	}
 
 	@Get({
@@ -40,18 +41,11 @@ export class LibraryController {
 	})
 	async downloadPdf(
 		@Param() p: { index: number; fileName: string },
+		@CurrentUser() user,
 		@Res() res: Response
 	) {
-		try {
-			await this.libraryService.downloadPdf(p, res);
-		} catch (error) {
-			res
-				.status(404)
-				.send(
-					'File not found: ' +
-						(error instanceof Error ? error.message : 'unknown error')
-				);
-		}
+		res.setHeader('Cache-Control', 'private, no-store');
+		await this.libraryService.downloadPdf(user.uuid, p, res);
 	}
 
 	@Get({
@@ -60,8 +54,9 @@ export class LibraryController {
 			"Téléchargement de l'ensemble des fichiers d'une leçon compressé dans un fichier zip.",
 		restriction: 'user',
 	})
-	async downloadLesson(@Param() p: { index: number }, @Res() res: Response) {
-		this.libraryService.downloadCourse(p.index, res);
+	async downloadLesson(@Param() p: { index: number }, @CurrentUser() user, @Res() res: Response) {
+		res.setHeader('Cache-Control', 'private, no-store');
+		await this.libraryService.downloadCourse(user.uuid, p.index, res);
 	}
 
 	@PartialUpdate({

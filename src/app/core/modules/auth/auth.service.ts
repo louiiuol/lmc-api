@@ -57,9 +57,9 @@ export class AuthService {
 			entity.closedAt = null;
 		}
 		entity.lastConnection = new Date();
-		await this.usersService.update(user.uuid, entity);
+		await this.usersService.update(entity.uuid, { closed: entity.closed, closedAt: entity.closedAt, lastConnection: entity.lastConnection });
 
-		const tokens = await this.getTokens(user.uuid, user.email);
+		const tokens = await this.getTokens(entity.uuid, entity.email);
 		await this.updateRefreshToken(entity.uuid, tokens.refreshToken);
 		return tokens;
 	};
@@ -67,7 +67,7 @@ export class AuthService {
 	refreshTokens = async (email: string, refreshToken: string) => {
 		const user = await this.usersService.findOneByEmail(email);
 
-		if (!user?.refreshToken) {
+		if (!user?.refreshToken || !user.isActive || user.closed) {
 			throw new ForbiddenException(
 				'Access Denied: No refresh token available !'
 			);
@@ -150,10 +150,10 @@ export class AuthService {
 
 	private updateRefreshToken = async (userId: string, refreshToken: string) =>
 		await this.usersService.update(userId, {
-			refreshToken: this.hashData(refreshToken),
+			refreshToken: await this.hashData(refreshToken),
 		});
 
-	private hashData = (data: string): string => bcrypt.hash(data, this.salt);
+	private hashData = (data: string): Promise<string> => bcrypt.hash(data, this.salt);
 
 	private getTokens = async (userId: string, username: string) => {
 		const [accessToken, refreshToken] = await Promise.all([

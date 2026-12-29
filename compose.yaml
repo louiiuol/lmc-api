@@ -37,6 +37,12 @@ services:
       SMTP_EMAIL: api@lmc.test
       SMTP_PASS: local
       WEB_UI_URL: http://localhost:4201/
+      FREEMIUM_MODE: ${FREEMIUM_MODE:-off}
+      FREEMIUM_FREE_LESSONS: ${FREEMIUM_FREE_LESSONS:-3}
+      FREEMIUM_PRICE_CENTS: ${FREEMIUM_PRICE_CENTS:-5000}
+      FREEMIUM_ACCESS_MONTHS: ${FREEMIUM_ACCESS_MONTHS:-12}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3333/api-json').then(r => process.exit(r.ok ? 0 : 1))"]
       interval: 10s

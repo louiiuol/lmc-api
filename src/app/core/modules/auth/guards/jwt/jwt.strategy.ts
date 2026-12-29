@@ -21,7 +21,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 
 	validate = async (payload: payloadType) => {
 		const user = await this.users.findOneByEmail(payload.username);
-		if (!user) {
+		if (!user || user.uuid !== payload.sub || !user.isActive || user.closed) {
 			return null;
 		}
 		return {

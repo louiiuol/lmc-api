@@ -54,8 +54,8 @@ export class AuthController {
 		returnType: TokenJWT,
 		restriction: 'local',
 	})
-	async login(@Body() dto: UserLoginDto) {
-		return await this.authService.logIn(dto as User);
+	async login(@CurrentUser() user: User) {
+		return await this.authService.logIn(user);
 	}
 
 	@Get({
@@ -79,8 +79,7 @@ export class AuthController {
 		restriction: 'user',
 	})
 	logout(@CurrentUser() user) {
-		const sub = user['sub'];
-		return this.authService.logOut(sub);
+		return this.authService.logOut(user.uuid);
 	}
 
 	@Get({
@@ -89,7 +88,7 @@ export class AuthController {
 		restriction: 'user',
 	})
 	async closeAccount(@CurrentUser() user) {
-		this.authService.logOut(user['sub']);
+		this.authService.logOut(user.uuid);
 		return await this.authService.closeAccount(user.uuid);
 	}
 
