@@ -14,8 +14,13 @@ Aucun déploiement production dans cette PR.
    les deux configurations résolues doivent être identiques hors image.
    Exécuter le script manuellement sur un digest déjà publié avant de brancher CI.
    Le script ne migre pas le schéma de prod, ne supprime aucun volume.
-2. Installer le script revu à un emplacement root-owned (par exemple
-   /usr/local/bin/lmc-deploy-staging ; mode 0755, exécuté en tant que debian).
+2. Le script staging utilise maintenant les helpers de `ops/lib/`.
+   Installer les trois fichiers revus dans un même répertoire versionné root-owned :
+   `ops/deploy-staging.sh` (0755), `ops/lib/deployment.sh` et
+   `ops/lib/validate-compose.py` (0644). Le lien root-owned
+   `/usr/local/bin/lmc-deploy-staging` désigne le script de cette version.
+   Conserver le script autonome déjà en place jusqu’à une répétition isolée
+   et une bascule explicite (pas de réinstallation automatique).
    Ne pas modifier le script depuis le runner. Créer une nouvelle clé SSH
    dédiée et restrictive, distincte de toutes les clés personnelles. Ajouter
    la clé publique à authorized_keys de debian avec options
@@ -54,5 +59,5 @@ Aucun déploiement production dans cette PR.
 Bouton Release to production avec environnement production protégé, identité
 distincte, preuve de promotion du digest validé en staging, sauvegarde vérifiée
 et rollback. Ne pas l'activer tant que le déploiement staging, la restauration
-et le contrôle d'accès n'ont pas été validés. Preview Vercel pointe vers HTTPS
+et le contrôle d'accès n'ont pas été validés. Preview Netlify pointe vers HTTPS
 staging privé ; production conserve son URL actuelle.
