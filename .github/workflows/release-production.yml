@@ -1,0 +1,141 @@
+name: Release to production
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version API (vX.Y.Z)'
+        required: true
+        type: string
+      confirm:
+        description: 'Staging reviewed, restore tested and schema compatible with rollback'
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: lmc-production-release
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      image_ref: ${{ steps.verify.outputs.image_ref }}
+    steps:
+      - name: Require explicit activation and staged main revision
+        id: verify
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENABLED: ${{ vars.LMC_PRODUCTION_ENABLED }}
+          TRUNK: ${{ vars.LMC_TRUNK_BRANCH }}
+          VERSION: ${{ inputs.version }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          set -euo pipefail
+          [[ "$ENABLED" == true && "$CONFIRM" == true && "$TRUNK" == main && "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          # Only a successfully completed staging deployment of this exact push qualifies.
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/runs?event=push&head_sha=$GITHUB_SHA&branch=main&status=success" --jq '.workflow_runs[].id')
+          validated=false
+          for run in $runs; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" --jq '.jobs[] | select(.name == "deploy-staging / deploy" and .conclusion == "success") | .id' | grep -Eq '^[0-9]+$'; then
+              validated=true; break
+            fi
+          done
+          [[ "$validated" == true ]]
+          # Never overwrite an existing version or tag.
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq '.[] | .name')
+          if grep -Fxq "$VERSION" <<< "$tags"; then echo "Version already exists" >&2; exit 1; fi
+          repo=ghcr.io/louiiuol/lmc-api
+          tag="$repo:sha-$GITHUB_SHA"
+          docker pull "$tag"
+          [[ "$(docker image inspect "$tag" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" == "$GITHUB_SHA" ]]
+          image=$(docker image inspect "$tag" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep -E '^ghcr\.io/louiiuol/lmc-api@sha256:[0-9a-f]{64}$')
+          [[ "$image" =~ ^ghcr\.io/louiiuol/lmc-api@sha256:[0-9a-f]{64}$ ]]
+          printf 'image_ref=%s\n' "$image" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Validate private production access
+        shell: bash
+        env:
+          HOST: ${{ vars.LMC_PRODUCTION_HOST }}
+          TS_CLIENT: ${{ vars.LMC_PRODUCTION_TS_CLIENT_ID }}
+          TS_AUDIENCE: ${{ vars.LMC_PRODUCTION_TS_AUDIENCE }}
+        run: |
+          set -euo pipefail
+          python3 -c 'import ipaddress,os; assert ipaddress.ip_address(os.environ["HOST"]) in ipaddress.ip_network("100.64.0.0/10")'
+          test -n "$TS_CLIENT" && test -n "$TS_AUDIENCE"
+      - name: Connect production identity
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4
+        with:
+          oauth-client-id: ${{ vars.LMC_PRODUCTION_TS_CLIENT_ID }}
+          audience: ${{ vars.LMC_PRODUCTION_TS_AUDIENCE }}
+          tags: tag:lmc-release
+          ping: ${{ vars.LMC_PRODUCTION_HOST }}
+      - name: Promote the verified image, without rebuilding
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE_REF: ${{ needs.preflight.outputs.image_ref }}
+          HOST: ${{ vars.LMC_PRODUCTION_HOST }}
+          KEY: ${{ secrets.LMC_PRODUCTION_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.LMC_PRODUCTION_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          [[ "$IMAGE_REF" =~ ^ghcr\.io/louiiuol/lmc-api@sha256:[0-9a-f]{64}$ ]]
+          test -n "$KEY" && test -n "$KNOWN_HOSTS"
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$KEY" > "$dir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
+          ssh -T -i "$dir/key" -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$dir/known_hosts" \
+            -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+            "debian@$HOST" "release $IMAGE_REF $GITHUB_SHA"
+          printf 'Production API validated: %s\n' "$IMAGE_REF" >> "$GITHUB_STEP_SUMMARY"
+
+  publish-release:
+    needs: [preflight, deploy]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Record API release after successful health check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          IMAGE_REF: ${{ needs.preflight.outputs.image_ref }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          # Create the tag atomically at the deployed revision, then verify it.
+          # A failed metadata job can be retried if the exact tag was already created.
+          if ! tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION" --jq .object.sha); then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$VERSION" -f "sha=$GITHUB_SHA" >/dev/null
+            tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION" --jq .object.sha)
+          fi
+          [[ "$tag_sha" == "$GITHUB_SHA" ]]
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "API $VERSION" --notes "API revision: $GITHUB_SHA
+          Image: $IMAGE_REF
+          Frontend publication is a separate, coordinated step."
